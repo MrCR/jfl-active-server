@@ -110,9 +110,15 @@ async function start(options = {}) {
     const apiAddress = await api.listen(apiPort, apiHost);
     let timer = null;
     if (options.jobs !== false) {
+        const keepaliveMs = options.keepaliveMs || 60000;
+        let lastKeepalive = 0;
         const tick = () => {
             jobs.runClock().catch((error) => console.error(error.message));
             jobs.runSchedules().catch((error) => console.error(error.message));
+            if (Date.now() - lastKeepalive >= keepaliveMs) {
+                lastKeepalive = Date.now();
+                jobs.runKeepalive().catch((error) => console.error(error.message));
+            }
         };
         timer = setInterval(tick, options.jobIntervalMs || 20000);
         tick();
@@ -120,7 +126,7 @@ async function start(options = {}) {
 
     console.log(`Central em ${panelHost}:${panelAddress.port}`);
     console.log(`API em http://${apiHost}:${apiAddress.port}`);
-    console.log('Status só é pedido enquanto o app chama /api/status');
+    console.log('Status pedido pelo app e por um ping de vivacidade periódico');
 
     return {
         panel,

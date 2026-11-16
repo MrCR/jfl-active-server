@@ -58,6 +58,8 @@ function createPanel({ store, statusTtlMs = 10000, commandTimeoutMs = 12000, onE
         return new Promise((resolve, reject) => {
             const timer = setTimeout(() => {
                 if (link.waiter && link.waiter.generation === generation) link.waiter = null;
+                // central silenciou: derruba o socket half-open pra forçar reconexão (= trocar a porta na mão)
+                if (link.socket && link.generation === generation) link.socket.destroy();
                 reject(fail('a central nao respondeu', 504));
             }, link.commandTimeoutMs);
             link.waiter = {
@@ -278,7 +280,7 @@ function createPanel({ store, statusTtlMs = 10000, commandTimeoutMs = 12000, onE
         if (link.socket) link.socket.destroy();
         link.socket = socket;
         link.buffer = Buffer.alloc(0);
-        socket.setKeepAlive(true);
+        socket.setKeepAlive(true, 15000);
         socket.on('data', (chunk) => feed(socket, chunk));
         socket.on('error', () => {});
         socket.on('close', () => {

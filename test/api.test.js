@@ -102,6 +102,40 @@ test('dois status simultâneos viram um quadro e o seguinte usa o cache', async 
     }
 });
 
+test('central que nao responde derruba o socket half-open e fica desconectada', async () => {
+    const app = await boot();
+    try {
+        user(app, 'ana', 'admin', 'Ana');
+        const session = await login(app, 'ana');
+        const fake = await connectFake(app.panelPort, { holdStatus: true });
+        // holdStatus segura a resposta do status: o refresh estoura commandTimeoutMs sem resposta
+        const res = await api(app, session.token, 'GET', '/api/status');
+        assert.equal(res.status, 504);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        // apos o timeout o servidor deve ter derrubado o socket morto (auto-reload)
+        const after = await api(app, session.token, 'GET', '/api/status');
+        assert.equal(after.body.connected, false);
+        fake.socket.destroy();
+    } finally {
+        await app.close();
+    }
+});
+
+test('ping de vivacidade detecta half-open e reconecta sem o app abrir', async () => {
+    const app = await boot();
+    try {
+        user(app, 'ana', 'admin', 'Ana');
+        const fake = await connectFake(app.panelPort, { holdStatus: true });
+        // central presa (nao responde status): o keepalive do servidor deve derrubar o socket
+        await app.jobs.runKeepalive();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        assert.equal(app.panel.connected(), false);
+        fake.socket.destroy();
+    } finally {
+        await app.close();
+    }
+});
+
 test('arme com zona inibida, desarme e evento atribuído ao usuário', async () => {
     const app = await boot();
     try {

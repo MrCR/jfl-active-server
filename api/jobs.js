@@ -43,6 +43,16 @@ function createJobs({ store, panel, perform }) {
                 store.recordCall({ source: 'job', action: 'clock', detail: error.message, ok: 0 });
             }
         },
+        async runKeepalive() {
+            // ping de vivacidade: se o link estiver half-open, getStatus estoura o timeout
+            // e o panel derruba o socket -> ME-04 reconecta sozinho (sem esperar o app abrir)
+            if (!panel.connected()) return;
+            try {
+                await panel.getStatus();
+            } catch (error) {
+                store.recordCall({ source: 'job', action: 'keepalive', detail: error.message, ok: 0 });
+            }
+        },
         async runSchedules(now = new Date()) {
             for (const schedule of store.listSchedules()) {
                 const slot = dueSchedule(schedule, now);
