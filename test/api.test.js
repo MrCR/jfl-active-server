@@ -136,6 +136,27 @@ test('ping de vivacidade detecta half-open e reconecta sem o app abrir', async (
     }
 });
 
+test('desarme pelo teclado atualiza o status em cache sem novo poll', async () => {
+    const app = await boot();
+    try {
+        user(app, 'ana', 'admin', 'Ana');
+        const session = await login(app, 'ana');
+        const fake = await connectFake(app.panelPort);
+        const armed = await api(app, session.token, 'POST', '/api/partitions/1/arm');
+        assert.equal(armed.body.mode, 'armed');
+        // desarme no teclado chega como evento Contact ID, sem poll de status: o cache tem que seguir
+        fake.send(contactId('1401', '000'));
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        const status = await api(app, session.token, 'GET', '/api/status');
+        assert.equal(status.body.mode, 'disarmed');
+        assert.equal(status.body.fromCache, true);
+        assert.equal(statusCommands(fake.received).length, 0);
+        fake.socket.end();
+    } finally {
+        await app.close();
+    }
+});
+
 test('arme com zona inibida, desarme e evento atribuído ao usuário', async () => {
     const app = await boot();
     try {

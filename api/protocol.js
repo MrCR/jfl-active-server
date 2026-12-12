@@ -309,6 +309,7 @@ module.exports = {
     HANDSHAKE_FRAME,
     STATUS_FRAME,
     SYSTEM_EVENT_CODES,
+    PARTITION_LABELS,
     buildFrame,
     xorAll,
     armFrame,

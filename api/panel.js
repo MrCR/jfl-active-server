@@ -5,6 +5,7 @@ const {
     HANDSHAKE_FRAME,
     STATUS_FRAME,
     SYSTEM_EVENT_CODES,
+    PARTITION_LABELS,
     armFrame,
     disarmFrame,
     inhibitFrame,
@@ -224,6 +225,19 @@ function createPanel({ store, statusTtlMs = 10000, commandTimeoutMs = 12000, onE
             zone_user: event.zone_user,
             at: event.timestamp,
         };
+        // mantém o modo do cache em dia com arme/desarme do teclado/controle; senão o status
+        // fica preso no último poll enquanto a central está em cache/offline (HA lia "armado" desarmado)
+        if (link.snapshot && (event.type === 'ARM' || event.type === 'DISARM')) {
+            const part = link.snapshot.partitions?.find((item) => item.id === 1);
+            if (part) {
+                const armed = event.type === 'ARM';
+                part.state = armed ? 'armed' : 'disarmed';
+                part.raw = armed ? 0x02 : 0x01;
+                part.label = PARTITION_LABELS[part.state];
+                link.cacheAt = Date.now();
+                // shortcut: assume partição 1; arme em "stay" só reflete no próximo poll de status
+            }
+        }
         try {
             if (onEvent) onEvent(event, matchPending(event));
         } catch (error) {
