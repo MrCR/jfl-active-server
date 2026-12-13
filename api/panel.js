@@ -223,10 +223,15 @@ function createPanel({ store, statusTtlMs = 10000, commandTimeoutMs = 12000, onE
         // ressincroniza o cache numa leitura ao vivo: se a central ficou fora e
         // armaram/desarmaram offline, esse evento se perdeu e o cache estaria velho.
         // só avisa connected:true depois, pra o HA sincronizar com o estado real.
-        refresh().then(
-            () => { if (onConn) onConn(true); },
-            () => {}, // half-open/sem resposta: o teardown do socket dispara onConn(false)
-        );
+        // RESYNC_ON_RECONNECT=0 desliga a consulta (teste: ver se a central para de cair sem 0xb3)
+        if (process.env.RESYNC_ON_RECONNECT === '0') {
+            if (onConn) onConn(true);
+        } else {
+            refresh().then(
+                () => { if (onConn) onConn(true); },
+                () => {}, // half-open/sem resposta: o teardown do socket dispara onConn(false)
+            );
+        }
     }
 
     function onEventFrame(socket, frame) {
