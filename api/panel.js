@@ -199,6 +199,13 @@ function createPanel({ store, statusTtlMs = 10000, commandTimeoutMs = 12000, onE
         return promise;
     }
 
+    // força uma leitura ao vivo (ignora o TTL do cache): usada pelo keepalive pra
+    // alimentar a conexão e pelo resync da reconexão
+    function refresh() {
+        link.cacheAt = 0;
+        return getStatus();
+    }
+
     function handleIdent(socket, frame) {
         socket.write(IDENT_ACK);
         socket.write(HANDSHAKE_FRAME);
@@ -216,8 +223,7 @@ function createPanel({ store, statusTtlMs = 10000, commandTimeoutMs = 12000, onE
         // ressincroniza o cache numa leitura ao vivo: se a central ficou fora e
         // armaram/desarmaram offline, esse evento se perdeu e o cache estaria velho.
         // só avisa connected:true depois, pra o HA sincronizar com o estado real.
-        link.cacheAt = 0;
-        getStatus().then(
+        refresh().then(
             () => { if (onConn) onConn(true); },
             () => {}, // half-open/sem resposta: o teardown do socket dispara onConn(false)
         );
@@ -366,6 +372,7 @@ function createPanel({ store, statusTtlMs = 10000, commandTimeoutMs = 12000, onE
         },
         connected,
         getStatus,
+        refresh,
         present,
         claimNotify,
         arm(partition, actor) {

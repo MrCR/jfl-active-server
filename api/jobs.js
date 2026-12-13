@@ -44,11 +44,12 @@ function createJobs({ store, panel, perform }) {
             }
         },
         async runKeepalive() {
-            // ping de vivacidade: se o link estiver half-open, getStatus estoura o timeout
-            // e o panel derruba o socket -> ME-04 reconecta sozinho (sem esperar o app abrir)
+            // batimento: força uma leitura ao vivo (não o cache) pra ALIMENTAR a conexão —
+            // o ME-04 derruba o socket se ficar ~15s sem receber nada. Se o link estiver
+            // half-open, o roundtrip estoura o timeout e o panel derruba o socket -> reconecta.
             if (!panel.connected()) return;
             try {
-                await panel.getStatus();
+                await panel.refresh();
             } catch (error) {
                 store.recordCall({ source: 'job', action: 'keepalive', detail: error.message, ok: 0 });
             }

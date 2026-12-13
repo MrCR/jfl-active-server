@@ -117,7 +117,7 @@ async function start(options = {}) {
     const apiAddress = await api.listen(apiPort, apiHost);
     let timer = null;
     if (options.jobs !== false) {
-        const keepaliveMs = options.keepaliveMs || 60000;
+        const keepaliveMs = options.keepaliveMs ?? Number(process.env.KEEPALIVE_MS || 60000);
         let lastKeepalive = 0;
         const tick = () => {
             jobs.runClock().catch((error) => console.error(error.message));
@@ -127,7 +127,7 @@ async function start(options = {}) {
                 jobs.runKeepalive().catch((error) => console.error(error.message));
             }
         };
-        timer = setInterval(tick, options.jobIntervalMs || 20000);
+        timer = setInterval(tick, options.jobIntervalMs ?? Number(process.env.JOB_INTERVAL_MS || 20000));
         tick();
     }
 
