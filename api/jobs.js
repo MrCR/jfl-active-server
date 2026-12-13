@@ -44,12 +44,14 @@ function createJobs({ store, panel, perform }) {
             }
         },
         async runKeepalive() {
-            // batimento: força uma leitura ao vivo (não o cache) pra ALIMENTAR a conexão —
-            // o ME-04 derruba o socket se ficar ~15s sem receber nada. Se o link estiver
-            // half-open, o roundtrip estoura o timeout e o panel derruba o socket -> reconecta.
+            // batimento: manda um frame de RELÓGIO (benigno) pra ALIMENTAR a conexão sem
+            // consultar status (0xb3 derruba a central em ~12s). O ME-04 larga o socket se
+            // ficar ~87s sem receber nada; o clock a cada 60s fica abaixo desse idle.
+            // Se o link estiver half-open, o roundtrip estoura o timeout e o panel derruba
+            // o socket -> reconecta.
             if (!panel.connected()) return;
             try {
-                await panel.refresh();
+                await panel.setClock(new Date(), { source: 'job', displayName: 'keepalive' });
             } catch (error) {
                 store.recordCall({ source: 'job', action: 'keepalive', detail: error.message, ok: 0 });
             }

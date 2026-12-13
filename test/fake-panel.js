@@ -66,9 +66,13 @@ function connectFake(port, options = {}) {
                 return;
             }
             if (frame[1] === 0xca) {
-                const clock = Buffer.alloc(27, 0);
-                clock[0] = 0xca;
-                socket.write(clock);
+                const write = () => {
+                    const clock = Buffer.alloc(27, 0);
+                    clock[0] = 0xca;
+                    socket.write(clock);
+                };
+                if (options.holdClock) held.push(write);
+                else write();
                 return;
             }
             if (frame[1] !== 0x36) return;
