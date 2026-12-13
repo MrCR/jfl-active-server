@@ -157,6 +157,54 @@ test('desarme pelo teclado atualiza o status em cache sem novo poll', async () =
     }
 });
 
+test('hook do HA lê o cache sem consultar a central e segue BYPASS/desarme', async () => {
+    const app = await boot();
+    try {
+        user(app, 'ana', 'admin', 'Ana');
+        const session = await login(app, 'ana');
+        const fake = await connectFake(app.panelPort);
+        // arma pelo app pra popular o snapshot (um poll vivo); zona 7 fica fechada
+        const armed = await api(app, session.token, 'POST', '/api/partitions/1/arm');
+        assert.equal(armed.body.mode, 'armed');
+        const polls = statusCommands(fake.received).length;
+
+        const created = await api(app, session.token, 'POST', '/api/admin/hooks', { name: 'HA' });
+        const hook = created.body.hook.token;
+        const hookStatus = async () => {
+            const res = await fetch(`${app.base}/api/hook?action=status`, {
+                headers: { authorization: `Bearer ${hook}` },
+            });
+            return res.json();
+        };
+
+        // o hook não pode disparar poll à central, nem agora nem após eventos
+        let status = await hookStatus();
+        assert.equal(status.fromCache, true);
+        assert.equal(status.connected, true);
+        assert.equal(status.mode, 'armed');
+        assert.equal(statusCommands(fake.received).length, polls);
+
+        // BYPASS da zona 7 chega como evento: o cache tem que mostrar inibida e virar stay sem poll
+        fake.send(contactId('1570', '007'));
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        status = await hookStatus();
+        assert.equal(status.zones.find((zone) => zone.id === 7).state, 'inhibited');
+        assert.equal(status.mode, 'stay');
+        assert.equal(statusCommands(fake.received).length, polls);
+
+        // desarme limpa a inibição e volta pra desarmado, ainda só pelo cache
+        fake.send(contactId('1401', '000'));
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        status = await hookStatus();
+        assert.equal(status.zones.find((zone) => zone.id === 7).state, 'closed');
+        assert.equal(status.mode, 'disarmed');
+        assert.equal(statusCommands(fake.received).length, polls);
+        fake.socket.end();
+    } finally {
+        await app.close();
+    }
+});
+
 test('arme com zona inibida, desarme e evento atribuído ao usuário', async () => {
     const app = await boot();
     try {

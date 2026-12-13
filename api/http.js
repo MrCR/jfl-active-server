@@ -151,8 +151,9 @@ function createApi({ store, panel, finishAction, root }) {
             const actor = { id: null, displayName: hook.name, source: 'hook' };
             try {
                 if (action === 'status') {
-                    const status = enrich(await panel.getStatus());
-                    const detail = !status.connected ? 'offline' : (status.fromCache ? 'cache' : 'painel');
+                    // hook (HA) lê o cache mantido por eventos; não consulta a central (só o app faz isso)
+                    const status = enrich(panel.present(true));
+                    const detail = !status.connected ? 'offline' : 'cache';
                     store.recordCall({ source: 'hook', action: 'status', detail, ok: 1 });
                     send(res, 200, { ok: true, action, name: hook.name, ...status });
                     return;

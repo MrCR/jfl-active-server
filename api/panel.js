@@ -6,6 +6,7 @@ const {
     STATUS_FRAME,
     SYSTEM_EVENT_CODES,
     PARTITION_LABELS,
+    ZONE_LABELS,
     armFrame,
     disarmFrame,
     inhibitFrame,
@@ -225,17 +226,37 @@ function createPanel({ store, statusTtlMs = 10000, commandTimeoutMs = 12000, onE
             zone_user: event.zone_user,
             at: event.timestamp,
         };
-        // mantém o modo do cache em dia com arme/desarme do teclado/controle; senão o status
-        // fica preso no último poll enquanto a central está em cache/offline (HA lia "armado" desarmado)
-        if (link.snapshot && (event.type === 'ARM' || event.type === 'DISARM')) {
-            const part = link.snapshot.partitions?.find((item) => item.id === 1);
-            if (part) {
-                const armed = event.type === 'ARM';
-                part.state = armed ? 'armed' : 'disarmed';
-                part.raw = armed ? 0x02 : 0x01;
-                part.label = PARTITION_LABELS[part.state];
+        // aplica o evento no cache pra o HA ler sem consultar a central (ele deixou de pollar):
+        // arme/desarme movem a partição, BYPASS inibe a zona, desarme limpa as inibições (fim do stay)
+        if (link.snapshot) {
+            const snap = link.snapshot;
+            if (event.type === 'ARM' || event.type === 'DISARM') {
+                const part = snap.partitions?.find((item) => item.id === 1);
+                if (part) {
+                    const armed = event.type === 'ARM';
+                    part.state = armed ? 'armed' : 'disarmed';
+                    part.raw = armed ? 0x02 : 0x01;
+                    part.label = PARTITION_LABELS[part.state];
+                    // shortcut: assume partição 1; stay só aparece quando os BYPASS chegam
+                }
+                if (event.type === 'DISARM') {
+                    for (const zone of snap.zones || []) {
+                        if (zone.state !== 'inhibited') continue;
+                        zone.state = 'closed'; // real aberto/fechado volta no próximo poll vivo
+                        zone.raw = 0x88;
+                        zone.label = ZONE_LABELS[zone.state];
+                    }
+                }
                 link.cacheAt = Date.now();
-                // shortcut: assume partição 1; arme em "stay" só reflete no próximo poll de status
+            } else if (event.type === 'BYPASS') {
+                const id = Number.parseInt(event.zone_user, 10);
+                const zone = snap.zones?.find((item) => item.id === id);
+                if (zone) {
+                    zone.state = 'inhibited';
+                    zone.raw = 0x81;
+                    zone.label = ZONE_LABELS[zone.state];
+                    link.cacheAt = Date.now();
+                }
             }
         }
         try {

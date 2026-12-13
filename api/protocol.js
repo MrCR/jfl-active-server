@@ -310,6 +310,7 @@ module.exports = {
     STATUS_FRAME,
     SYSTEM_EVENT_CODES,
     PARTITION_LABELS,
+    ZONE_LABELS,
     buildFrame,
     xorAll,
     armFrame,
