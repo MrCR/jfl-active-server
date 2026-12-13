@@ -31,6 +31,12 @@ async function start(options = {}) {
         mqttClient.publish(mqttTopic, JSON.stringify(event));
     }
 
+    function publishConn(connected) {
+        if (!mqttClient || !mqttClient.connected) return;
+        // retain: o HA pega o último estado de conexão ao assinar, sem esperar transição
+        mqttClient.publish('alarm/conexao', JSON.stringify({ connected, at: new Date().toISOString() }), { retain: true });
+    }
+
     async function safeNotify(text) {
         try {
             await notify(text);
@@ -44,6 +50,7 @@ async function start(options = {}) {
         statusTtlMs: options.statusTtlMs,
         commandTimeoutMs: options.commandTimeoutMs,
         onIdent: publish,
+        onConn: publishConn,
         onEvent(event, pending) {
             const attributed = pending && event.event_code !== '1570';
             if (event.event_code === '3441') stayBypassUntil = Date.now() + 15000;

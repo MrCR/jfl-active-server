@@ -62,13 +62,16 @@ async function api(app, token, method, pathname, payload) {
     return { status: response.status, body };
 }
 
-test('sem app aberto a central não recebe status', async () => {
+test('a reconexão lê status uma vez e depois a central fica quieta sem o app', async () => {
     const app = await boot();
     try {
         const fake = await connectFake(app.panelPort);
         await new Promise((resolve) => setTimeout(resolve, 200));
-        assert.equal(statusCommands(fake.received).length, 0);
-        assert.equal(app.store.countPanelStatus(), 0);
+        // uma leitura pra ressincronizar o cache na volta; nada além disso sem o app abrir
+        assert.equal(statusCommands(fake.received).length, 1);
+        assert.equal(app.store.countPanelStatus(), 1);
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        assert.equal(statusCommands(fake.received).length, 1);
         fake.socket.end();
     } finally {
         await app.close();
@@ -144,13 +147,14 @@ test('desarme pelo teclado atualiza o status em cache sem novo poll', async () =
         const fake = await connectFake(app.panelPort);
         const armed = await api(app, session.token, 'POST', '/api/partitions/1/arm');
         assert.equal(armed.body.mode, 'armed');
+        const base = statusCommands(fake.received).length;
         // desarme no teclado chega como evento Contact ID, sem poll de status: o cache tem que seguir
         fake.send(contactId('1401', '000'));
         await new Promise((resolve) => setTimeout(resolve, 50));
         const status = await api(app, session.token, 'GET', '/api/status');
         assert.equal(status.body.mode, 'disarmed');
         assert.equal(status.body.fromCache, true);
-        assert.equal(statusCommands(fake.received).length, 0);
+        assert.equal(statusCommands(fake.received).length, base);
         fake.socket.end();
     } finally {
         await app.close();
@@ -200,6 +204,40 @@ test('hook do HA lê o cache sem consultar a central e segue BYPASS/desarme', as
         assert.equal(status.mode, 'disarmed');
         assert.equal(statusCommands(fake.received).length, polls);
         fake.socket.end();
+    } finally {
+        await app.close();
+    }
+});
+
+test('reconexão ressincroniza o cache com uma leitura ao vivo', async () => {
+    const app = await boot();
+    try {
+        user(app, 'ana', 'admin', 'Ana');
+        const session = await login(app, 'ana');
+        const created = await api(app, session.token, 'POST', '/api/admin/hooks', { name: 'HA' });
+        const hook = created.body.hook.token;
+
+        const fake1 = await connectFake(app.panelPort);
+        const armed = await api(app, session.token, 'POST', '/api/partitions/1/arm');
+        assert.equal(armed.body.mode, 'armed');
+        fake1.socket.end();
+        await new Promise((resolve) => setTimeout(resolve, 100));
+
+        // central volta desarmada (como se tivessem desarmado offline); a reconexão
+        // precisa puxar o estado real sozinha, sem o app abrir
+        const fake2 = await connectFake(app.panelPort);
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        assert.equal(statusCommands(fake2.received).length, 1); // uma leitura por reconexão
+
+        const res = await fetch(`${app.base}/api/hook?action=status`, {
+            headers: { authorization: `Bearer ${hook}` },
+        });
+        const status = await res.json();
+        assert.equal(status.connected, true);
+        assert.equal(status.fromCache, true);
+        assert.equal(status.mode, 'disarmed'); // cache seguiu a central, não ficou preso em "armado"
+        assert.equal(statusCommands(fake2.received).length, 1); // o hook não pollou
+        fake2.socket.end();
     } finally {
         await app.close();
     }

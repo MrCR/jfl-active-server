@@ -27,7 +27,7 @@ function fail(message, statusCode) {
     return error;
 }
 
-function createPanel({ store, statusTtlMs = 10000, commandTimeoutMs = 12000, onEvent, onIdent }) {
+function createPanel({ store, statusTtlMs = 10000, commandTimeoutMs = 12000, onEvent, onIdent, onConn }) {
     const link = {
         server: null,
         socket: null,
@@ -213,6 +213,14 @@ function createPanel({ store, statusTtlMs = 10000, commandTimeoutMs = 12000, onE
                 },
             });
         }
+        // ressincroniza o cache numa leitura ao vivo: se a central ficou fora e
+        // armaram/desarmaram offline, esse evento se perdeu e o cache estaria velho.
+        // só avisa connected:true depois, pra o HA sincronizar com o estado real.
+        link.cacheAt = 0;
+        getStatus().then(
+            () => { if (onConn) onConn(true); },
+            () => {}, // half-open/sem resposta: o teardown do socket dispara onConn(false)
+        );
     }
 
     function onEventFrame(socket, frame) {
@@ -323,6 +331,7 @@ function createPanel({ store, statusTtlMs = 10000, commandTimeoutMs = 12000, onE
             link.socket = null;
             failWaiter(fail('central desconectada', 503));
             console.log('Central desconectou');
+            if (onConn) onConn(false);
         });
         console.log(`Central conectou de ${socket.remoteAddress}`);
     }
