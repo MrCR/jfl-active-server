@@ -153,7 +153,20 @@ async function start(options = {}) {
 }
 
 if (require.main === module) {
-    start().catch((error) => {
+    start().then((app) => {
+        // fecha gracioso no restart/stop do systemd: a central recebe FIN (nao RST) e reconecta limpo
+        let closing = false;
+        const shutdown = async () => {
+            if (closing) return;
+            closing = true;
+            const kill = setTimeout(() => process.exit(0), 5000);
+            kill.unref?.();
+            try { await app.close(); } catch { /* sai de qualquer jeito */ }
+            process.exit(0);
+        };
+        process.on('SIGTERM', shutdown);
+        process.on('SIGINT', shutdown);
+    }).catch((error) => {
         if (error.code === 'EADDRINUSE') {
             console.error(`Porta em uso (${error.message}). Pare o proxy na 9999 antes de a API assumir a central.`);
         } else {

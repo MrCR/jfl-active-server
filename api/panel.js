@@ -56,12 +56,23 @@ function createPanel({ store, statusTtlMs = 10000, commandTimeoutMs = 12000, onE
         if (waiter) waiter.reject(error);
     }
 
+    // fecha com FIN (nao RST): a central percebe o fecho e reconecta, em vez de ficar
+    // phantom-conectada no socket morto (= o freeze que exige power-cycle). Fallback pra
+    // destroy() se o peer nao completar o fecho (socket genuinamente half-open).
+    function graceClose(socket) {
+        if (!socket || socket.destroyed) return;
+        socket.end();
+        const timer = setTimeout(() => socket.destroy(), 3000);
+        timer.unref?.();
+        socket.once('close', () => clearTimeout(timer));
+    }
+
     function waitFor(kind, generation) {
         return new Promise((resolve, reject) => {
             const timer = setTimeout(() => {
                 if (link.waiter && link.waiter.generation === generation) link.waiter = null;
-                // central silenciou: derruba o socket half-open pra forçar reconexão (= trocar a porta na mão)
-                if (link.socket && link.generation === generation) link.socket.destroy();
+                // central silenciou: fecha o socket half-open (FIN) pra forçar reconexão limpa
+                if (link.socket && link.generation === generation) graceClose(link.socket);
                 reject(fail('a central nao respondeu', 504));
             }, link.commandTimeoutMs);
             link.waiter = {
@@ -331,7 +342,7 @@ function createPanel({ store, statusTtlMs = 10000, commandTimeoutMs = 12000, onE
     function accept(socket) {
         link.generation += 1;
         failWaiter(fail('central reconectou', 503));
-        if (link.socket) link.socket.destroy();
+        graceClose(link.socket);
         link.socket = socket;
         link.buffer = Buffer.alloc(0);
         socket.setKeepAlive(true, 15000);
@@ -410,7 +421,7 @@ function createPanel({ store, statusTtlMs = 10000, commandTimeoutMs = 12000, onE
         },
         close() {
             failWaiter(fail('servidor encerrado', 503));
-            if (link.socket) link.socket.destroy();
+            graceClose(link.socket);
             if (!link.server) return Promise.resolve();
             return new Promise((resolve) => link.server.close(() => resolve()));
         },
