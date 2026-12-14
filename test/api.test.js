@@ -209,6 +209,42 @@ test('hook do HA lê o cache sem consultar a central e segue BYPASS/desarme', as
     }
 });
 
+test('o lastEvent do cache é recarregado do banco na partida (sobrevive a restart)', async () => {
+    const app = await boot();
+    try {
+        app.store.insertEvent({
+            at: '2026-12-13T21:50:00.000Z', event_code: '3441', account_code: '0001',
+            qualifier_code: '3', zone_user: '001', type: 'ARM', message: 'arme stay', raw_hex: '',
+        });
+        // um "restart": um painel novo sobre o mesmo banco tem que já vir com o lastEvent
+        const { createPanel } = require('../api/panel');
+        const fresh = createPanel({ store: app.store });
+        const status = fresh.present(true);
+        assert.equal(status.lastEvent.type, 'ARM');
+        assert.equal(status.lastEvent.at, '2026-12-13T21:50:00.000Z');
+    } finally {
+        await app.close();
+    }
+});
+
+test('refresh que não completa preserva updatedAt do cache (não zera)', async () => {
+    const app = await boot();
+    try {
+        user(app, 'ana', 'admin', 'Ana');
+        const session = await login(app, 'ana');
+        const fake = await connectFake(app.panelPort);
+        await api(app, session.token, 'POST', '/api/partitions/1/arm'); // poll vivo: popula snapshot + cacheAt
+        const before = app.panel.present(true).updatedAt;
+        assert.ok(before, 'updatedAt deveria estar preenchido após o poll');
+        fake.socket.end();
+        await new Promise((resolve) => setTimeout(resolve, 50)); // central cai: refresh não vai completar
+        await app.panel.refresh();
+        assert.equal(app.panel.present(true).updatedAt, before); // antes zerava pra null
+    } finally {
+        await app.close();
+    }
+});
+
 test('reconexão ressincroniza o cache com uma leitura ao vivo', async () => {
     const app = await boot();
     try {

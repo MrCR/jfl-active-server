@@ -38,7 +38,11 @@ function createPanel({ store, statusTtlMs = 10000, commandTimeoutMs = 12000, onE
         waiter: null,
         snapshot: null,
         cacheAt: 0,
-        lastEvent: null,
+        // recarrega o último evento do banco: senão um restart zera o lastEvent do cache do HA
+        lastEvent: (() => {
+            const row = store.listEvents(1)[0];
+            return row ? { type: row.type, event_code: row.event_code, zone_user: row.zone_user, at: row.at } : null;
+        })(),
         pending: [],
         statusTtlMs,
         commandTimeoutMs,
@@ -189,11 +193,11 @@ function createPanel({ store, statusTtlMs = 10000, commandTimeoutMs = 12000, onE
         return { ok: true };
     }
 
-    function getStatus() {
+    function getStatus(force) {
         if (link.refreshing) return link.refreshing;
         const age = link.cacheAt ? Date.now() - link.cacheAt : Infinity;
         if (!connected()) return Promise.resolve(present(Boolean(link.snapshot)));
-        if (link.snapshot && age < link.statusTtlMs) return Promise.resolve(present(true));
+        if (!force && link.snapshot && age < link.statusTtlMs) return Promise.resolve(present(true));
 
         let resolve;
         let reject;
@@ -211,10 +215,10 @@ function createPanel({ store, statusTtlMs = 10000, commandTimeoutMs = 12000, onE
     }
 
     // força uma leitura ao vivo (ignora o TTL do cache): usada pelo keepalive pra
-    // alimentar a conexão e pelo resync da reconexão
+    // alimentar a conexão e pelo resync da reconexão. NÃO zera o cacheAt: se a leitura
+    // falhar (central piscando), o updatedAt/ageMs do cache continuam válidos pro HA.
     function refresh() {
-        link.cacheAt = 0;
-        return getStatus();
+        return getStatus(true);
     }
 
     function handleIdent(socket, frame) {
