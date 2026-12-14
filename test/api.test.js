@@ -128,8 +128,8 @@ test('ping de vivacidade detecta half-open e reconecta sem o app abrir', async (
     const app = await boot();
     try {
         user(app, 'ana', 'admin', 'Ana');
-        const fake = await connectFake(app.panelPort, { holdClock: true });
-        // central presa (nao responde o relogio do keepalive): o servidor deve derrubar o socket
+        const fake = await connectFake(app.panelPort, { holdStatus: true });
+        // central presa (nao responde status): o keepalive do servidor deve derrubar o socket
         await app.jobs.runKeepalive();
         await new Promise((resolve) => setTimeout(resolve, 50));
         assert.equal(app.panel.connected(), false);

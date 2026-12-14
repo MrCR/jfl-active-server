@@ -44,14 +44,12 @@ function createJobs({ store, panel, perform }) {
             }
         },
         async runKeepalive() {
-            // batimento: manda um frame de RELÓGIO (benigno) pra ALIMENTAR a conexão sem
-            // consultar status (0xb3 derruba a central em ~12s). O ME-04 larga o socket se
-            // ficar ~87s sem receber nada; o clock a cada 60s fica abaixo desse idle.
-            // Se o link estiver half-open, o roundtrip estoura o timeout e o panel derruba
-            // o socket -> reconecta.
+            // batimento: força uma leitura ao vivo (status) pra ALIMENTAR a conexão e detectar
+            // half-open. É a config que rodou estável Nov 28-Dec 3; a tempestade era o HA
+            // conectando direto na central, não a consulta de status.
             if (!panel.connected()) return;
             try {
-                await panel.setClock(new Date(), { source: 'job', displayName: 'keepalive' });
+                await panel.refresh();
             } catch (error) {
                 store.recordCall({ source: 'job', action: 'keepalive', detail: error.message, ok: 0 });
             }
